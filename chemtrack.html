@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ChemTrack — Chemical Inventory</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0b0f14; --surface: #111820; --surface2: #161f2b; --surface3: #1c2836;
+    --border: #253040; --border2: #2e3d50; --accent: #00d4ff;
+    --green: #00e5a0; --yellow: #ffd600; --red: #ff4560;
+    --text: #cdd9e5; --text2: #7a96b0; --text3: #4a6070;
+    --mono: 'IBM Plex Mono', monospace; --sans: 'IBM Plex Sans', sans-serif;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font-family: var(--sans); min-height: 100vh; overflow-x: hidden; }
+  body::before { content: ''; position: fixed; inset: 0; background-image: linear-gradient(rgba(0,212,255,0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(0,212,255,0.03) 1px, transparent 1px); background-size: 40px 40px; pointer-events: none; z-index: 0; }
+
+  /* HEADER */
+  header { position: sticky; top: 0; z-index: 100; background: rgba(11,15,20,0.95); backdrop-filter: blur(12px); border-bottom: 1px solid var(--border); padding: 0 32px; display: flex; align-items: center; gap: 16px; height: 64px; }
+  .logo { font-family: var(--mono); font-size: 20px; font-weight: 600; color: var(--accent); letter-spacing: 3px; text-transform: uppercase; display: flex; align-items: center; gap: 10px; }
+  .logo-icon { width: 30px; height: 30px; border: 2px solid var(--accent); border-radius: 6px; display: grid; place-items: center; font-size: 15px; }
+  .header-sep { flex: 1; }
+  .conn-status { font-family: var(--mono); font-size: 11px; padding: 3px 12px; border-radius: 20px; display: flex; align-items: center; gap: 6px; }
+  .conn-status.online { background: rgba(0,229,160,0.12); color: var(--green); border: 1px solid rgba(0,229,160,0.2); }
+  .conn-status.offline { background: rgba(255,69,96,0.12); color: var(--red); border: 1px solid rgba(255,69,96,0.2); }
+  .conn-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .badge-alert { font-family: var(--mono); font-size: 11px; padding: 3px 12px; border-radius: 20px; background: rgba(255,69,96,0.15); color: var(--red); border: 1px solid rgba(255,69,96,0.3); cursor: pointer; display: none; align-items: center; gap: 6px; }
+  .badge-alert.visible { display: inline-flex; }
+  .pulse { width: 7px; height: 7px; background: var(--red); border-radius: 50%; animation: pulse 1.5s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.5;transform:scale(1.3)} }
+
+  /* LAYOUT */
+  .layout { position: relative; z-index: 1; max-width: 1400px; margin: 0 auto; padding: 32px; }
+
+  /* TABS */
+  .tabs { display: flex; gap: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 4px; width: fit-content; margin-bottom: 32px; flex-wrap: wrap; }
+  .tab { font-family: var(--mono); font-size: 12px; font-weight: 500; letter-spacing: 1px; text-transform: uppercase; padding: 8px 18px; border-radius: 7px; cursor: pointer; color: var(--text2); border: none; background: none; transition: all 0.2s; }
+  .tab:hover { color: var(--text); background: var(--surface2); }
+  .tab.active { background: var(--accent); color: #000; font-weight: 600; }
+
+  /* PANELS */
+  .panel { display: none; }
+  .panel.active { display: block; animation: fadeIn 0.3s ease; }
+  @keyframes fadeIn { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
+
+  /* STATS */
+  .stats { display: grid; grid-template-columns: repeat(4,1fr); gap: 16px; margin-bottom: 32px; }
+  .stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px 24px; position: relative; overflow: hidden; }
+  .stat-card::after { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; }
+  .stat-card.blue::after { background: var(--accent); }
+  .stat-card.green::after { background: var(--green); }
+  .stat-card.yellow::after { background: var(--yellow); }
+  .stat-card.red::after { background: var(--red); }
+  .stat-label { font-family: var(--mono); font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--text3); margin-bottom: 8px; }
+  .stat-value { font-family: var(--mono); font-size: 32px; font-weight: 600; }
+  .stat-card.red .stat-value { color: var(--red); }
+  .stat-card.yellow .stat-value { color: var(--yellow); }
+
+  /* ALERTS */
+  .alerts-banner { background: rgba(255,69,96,0.08); border: 1px solid rgba(255,69,96,0.25); border-radius: 10px; padding: 16px 20px; margin-bottom: 24px; display: none; }
+  .alerts-banner.visible { display: block; }
+  .alerts-title { font-family: var(--mono); font-size: 11px; letter-spacing: 1.5px; color: var(--red); text-transform: uppercase; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+  .alert-item { font-size: 13px; color: var(--text2); padding: 6px 0; border-bottom: 1px solid rgba(255,69,96,0.1); }
+  .alert-item:last-child { border-bottom: none; }
+  .alert-item strong { color: var(--text); }
+
+  /* TABLE */
+  .table-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .table-toolbar { padding: 16px 20px; border-bottom: 1px solid var(--border); }
+  .search-box { width: 100%; background: var(--surface2); border: 1px solid var(--border2); border-radius: 8px; padding: 8px 14px; font-family: var(--mono); font-size: 12px; color: var(--text); outline: none; transition: border-color 0.2s; }
+  .search-box::placeholder { color: var(--text3); }
+  .search-box:focus { border-color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; }
+  thead th { font-family: var(--mono); font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--text3); padding: 12px 20px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  tbody tr { border-bottom: 1px solid var(--border); transition: background 0.15s; }
+  tbody tr:last-child { border-bottom: none; }
+  tbody tr:hover { background: var(--surface2); }
+  tbody td { padding: 14px 20px; font-size: 13px; }
+  .td-mono { font-family: var(--mono); font-size: 12px; }
+  .td-dim { color: var(--text2); font-size: 12px; }
+  .qty-badge { font-family: var(--mono); font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 6px; display: inline-block; }
+  .qty-ok { background: rgba(0,229,160,0.12); color: var(--green); border: 1px solid rgba(0,229,160,0.2); }
+  .qty-low { background: rgba(255,214,0,0.12); color: var(--yellow); border: 1px solid rgba(255,214,0,0.2); }
+  .qty-critical { background: rgba(255,69,96,0.12); color: var(--red); border: 1px solid rgba(255,69,96,0.2); animation: blink 2s infinite; }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.6} }
+  .action-btn { font-family: var(--mono); font-size: 11px; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--border2); background: var(--surface3); color: var(--text2); cursor: pointer; transition: all 0.15s; margin-right: 4px; }
+  .action-btn:hover { border-color: var(--accent); color: var(--accent); background: rgba(0,212,255,0.05); }
+  .action-btn.danger:hover { border-color: var(--red); color: var(--red); background: rgba(255,69,96,0.05); }
+
+  /* FORMS */
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  .form-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 28px; }
+  .form-title { font-family: var(--mono); font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: var(--accent); margin-bottom: 24px; display: flex; align-items: center; gap: 10px; }
+  .form-title::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+  .field { margin-bottom: 16px; }
+  .field label { display: block; font-family: var(--mono); font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--text3); margin-bottom: 6px; }
+  .field input, .field select { width: 100%; background: var(--surface2); border: 1px solid var(--border2); border-radius: 8px; padding: 10px 14px; font-family: var(--mono); font-size: 13px; color: var(--text); outline: none; transition: border-color 0.2s; appearance: none; }
+  .field input:focus, .field select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0,212,255,0.08); }
+  .field input::placeholder { color: var(--text3); }
+  .field select option { background: var(--surface2); }
+  .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+  /* MODE SELECTOR - big toggle at top of combined form */
+  .mode-selector { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 24px; }
+  .mode-btn { font-family: var(--mono); font-size: 12px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; padding: 12px; border-radius: 8px; border: 1px solid var(--border2); background: var(--surface2); color: var(--text2); cursor: pointer; transition: all 0.2s; text-align: center; }
+  .mode-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .mode-btn.active-receive { background: rgba(0,229,160,0.12); color: var(--green); border-color: rgba(0,229,160,0.4); }
+  .mode-btn.active-add { background: rgba(0,212,255,0.12); color: var(--accent); border-color: rgba(0,212,255,0.4); }
+
+  /* SECTION that toggles */
+  .receive-only { display: block; }
+  .add-only { display: block; }
+  .hidden-field { display: none !important; }
+
+  /* DIVIDER */
+  .divider { height: 1px; background: var(--border); margin: 20px 0; }
+
+  /* BUTTONS */
+  .btn { font-family: var(--mono); font-size: 12px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; padding: 11px 24px; border-radius: 8px; border: none; cursor: pointer; transition: all 0.2s; width: 100%; margin-top: 8px; }
+  .btn-primary { background: var(--accent); color: #000; }
+  .btn-primary:hover { background: #00b8e0; box-shadow: 0 0 20px rgba(0,212,255,0.3); }
+  .btn-green { background: var(--green); color: #000; }
+  .btn-green:hover { background: #00c98a; box-shadow: 0 0 20px rgba(0,229,160,0.3); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-cancel { background: var(--surface2) !important; color: var(--text2) !important; border: 1px solid var(--border2) !important; }
+
+  /* LOG BADGES */
+  .log-type { font-family: var(--mono); font-size: 10px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; padding: 3px 8px; border-radius: 4px; }
+  .log-type.take { background: rgba(255,214,0,0.1); color: var(--yellow); border: 1px solid rgba(255,214,0,0.2); }
+  .log-type.receive { background: rgba(0,229,160,0.1); color: var(--green); border: 1px solid rgba(0,229,160,0.2); }
+  .log-type.add { background: rgba(0,212,255,0.1); color: var(--accent); border: 1px solid rgba(0,212,255,0.2); }
+
+  /* MODAL */
+  .modal-overlay { position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,0.7); backdrop-filter: blur(4px); display: none; place-items: center; }
+  .modal-overlay.open { display: grid; }
+  .modal { background: var(--surface); border: 1px solid var(--border2); border-radius: 16px; padding: 32px; width: 500px; max-width: 90vw; animation: modalIn 0.25s ease; }
+  @keyframes modalIn { from{transform:scale(0.95);opacity:0} to{transform:scale(1);opacity:1} }
+  .modal-title { font-family: var(--mono); font-size: 14px; font-weight: 600; color: var(--accent); margin-bottom: 8px; }
+  .modal-sub { font-size: 13px; color: var(--text2); margin-bottom: 24px; }
+  .modal-actions { display: flex; gap: 10px; margin-top: 20px; }
+
+  /* EMPTY / TOAST */
+  .empty { text-align: center; padding: 60px 20px; color: var(--text3); font-family: var(--mono); font-size: 13px; }
+  .empty-icon { font-size: 36px; margin-bottom: 12px; opacity: 0.4; }
+  #toast { position: fixed; bottom: 32px; right: 32px; z-index: 9999; background: var(--surface2); border: 1px solid var(--border2); border-left: 3px solid var(--green); border-radius: 10px; padding: 14px 20px; font-family: var(--mono); font-size: 13px; color: var(--text); box-shadow: 0 8px 32px rgba(0,0,0,0.4); transform: translateY(80px); opacity: 0; transition: all 0.3s cubic-bezier(0.34,1.56,0.64,1); max-width: 340px; }
+  #toast.show { transform: translateY(0); opacity: 1; }
+  #toast.error { border-left-color: var(--red); }
+
+  /* LOADING */
+  .loading-overlay { position: fixed; inset: 0; z-index: 2000; background: rgba(11,15,20,0.9); display: grid; place-items: center; }
+  .loading-overlay.hidden { display: none; }
+  .spinner { width: 40px; height: 40px; border: 3px solid var(--border2); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; margin: 0 auto; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loading-text { font-family: var(--mono); font-size: 12px; color: var(--text3); margin-top: 16px; letter-spacing: 1px; text-align: center; }
+
+  .section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+  .section-title { font-family: var(--mono); font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: var(--text3); }
+
+  /* info box */
+  .info-box { background: var(--surface2); border: 1px dashed var(--border2); border-radius: 10px; padding: 20px 22px; margin-top: 16px; }
+  .info-box-title { font-family: var(--mono); font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--text3); margin-bottom: 12px; }
+  .info-box p { font-size: 13px; color: var(--text2); line-height: 1.85; }
+  .info-box strong { color: var(--text); }
+
+  @media (max-width: 900px) { .stats { grid-template-columns: 1fr 1fr; } .form-grid { grid-template-columns: 1fr; } }
+  @media (max-width: 600px) { .stats { grid-template-columns: 1fr; } header { padding: 0 16px; } .layout { padding: 20px 16px; } .tab { padding: 7px 12px; font-size: 11px; } }
+</style>
+</head>
+<body>
+
+<div class="loading-overlay" id="loadingOverlay">
+  <div><div class="spinner"></div><div class="loading-text">CONNECTING TO FIREBASE...</div></div>
+</div>
+
+<header>
+  <div class="logo"><div class="logo-icon">⚗</div>ChemTrack</div>
+  <div class="header-sep"></div>
+  <div class="conn-status offline" id="connStatus"><div class="conn-dot"></div><span id="connText">CONNECTING</span></div>
+  <div class="badge-alert" id="alertBadge" onclick="switchTab('inventory')">
+    <span class="pulse"></span><span id="alertCount">0</span>&nbsp;LOW STOCK
+  </div>
+</header>
+
+<div class="layout">
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab('inventory')">Inventory</button>
+    <button class="tab" onclick="switchTab('log-take')">Take Chemical</button>
+    <button class="tab" onclick="switchTab('log-entry')">Add / Receive</button>
+    <button class="tab" onclick="switchTab('activity')">Activity Log</button>
+  </div>
+
+  <!-- ═══════════════ INVENTORY ═══════════════ -->
+  <div class="panel active" id="panel-inventory">
+    <div class="stats">
+      <div class="stat-card blue"><div class="stat-label">Total Chemicals</div><div class="stat-value" id="statTotal">—</div></div>
+      <div class="stat-card green"><div class="stat-label">Well Stocked</div><div class="stat-value" id="statOk">—</div></div>
+      <div class="stat-card yellow"><div class="stat-label">Low Stock (≤5)</div><div class="stat-value" id="statLow">—</div></div>
+      <div class="stat-card red"><div class="stat-label">Critical (≤2)</div><div class="stat-value" id="statCritical">—</div></div>
+    </div>
+    <div class="alerts-banner" id="alertsBanner">
+      <div class="alerts-title"><span class="pulse"></span>ORDER REQUIRED — LOW STOCK ALERT</div>
+      <div id="alertsList"></div>
+    </div>
+    <div class="table-wrap">
+      <div class="table-toolbar">
+        <input class="search-box" type="text" placeholder="Search by name, manufacturer, or catalog #..." oninput="filterTable(this.value)">
+      </div>
+      <table>
+        <thead><tr><th>Chemical Name</th><th>Make / Manufacturer</th><th>Catalog #</th><th>Bottles</th><th>Last Updated</th><th>Actions</th></tr></thead>
+        <tbody id="inventoryTable"><tr><td colspan="6"><div class="empty"><div class="empty-icon">⏳</div>Loading inventory...</div></td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ═══════════════ TAKE CHEMICAL ═══════════════ -->
+  <div class="panel" id="panel-log-take">
+    <div class="form-grid">
+      <div class="form-card">
+        <div class="form-title">Log Chemical Withdrawal</div>
+        <div class="field"><label>Chemical</label>
+          <select id="takeChemical"><option value="">— Select chemical —</option></select>
+        </div>
+        <div class="field"><label>Bottles Taken</label><input type="number" id="takeQty" min="1" placeholder="e.g. 1"></div>
+        <div class="field"><label>Taken By (Your Name)</label><input type="text" id="takeUser" placeholder="Enter your full name"></div>
+        <div class="field"><label>Date</label><input type="date" id="takeDate"></div>
+        <div class="field"><label>Notes (optional)</label><input type="text" id="takeNotes" placeholder="e.g. Routine analysis, QC run..."></div>
+        <button class="btn btn-primary" id="takeBtn" onclick="logTake()">Log Withdrawal</button>
+      </div>
+      <div>
+        <div class="info-box">
+          <div class="info-box-title">How It Works</div>
+          <p>Select the chemical you are taking, enter the number of bottles, your name, and the date.<br><br>
+          The inventory updates <strong>instantly for all lab members</strong> via Firebase.<br><br>
+          At <strong style="color:var(--yellow)">5 or fewer</strong> bottles — flagged as low.<br>
+          At <strong style="color:var(--red)">2 or fewer</strong> — critical alert shown to admin.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════ ADD / RECEIVE (COMBINED) ═══════════════ -->
+  <div class="panel" id="panel-log-entry">
+    <div class="form-grid">
+      <div class="form-card">
+
+        <!-- MODE TOGGLE -->
+        <div class="form-title" id="entryFormTitle">Add / Receive Chemical</div>
+        <div class="field">
+          <label>What are you doing?</label>
+          <div class="mode-selector">
+            <div class="mode-btn active-receive" id="modeReceiveBtn" onclick="setMode('receive')">
+              📦 Receiving from Vendor
+            </div>
+            <div class="mode-btn" id="modeAddBtn" onclick="setMode('add')">
+              ➕ Adding New Chemical
+            </div>
+          </div>
+        </div>
+
+        <!-- PERSON (both modes) -->
+        <div class="field">
+          <label id="personLabel">Received By (Your Name)</label>
+          <input type="text" id="entryPerson" placeholder="Enter your full name">
+        </div>
+
+        <!-- DATE (both modes) -->
+        <div class="field">
+          <label id="entryDateLabel">Date Received</label>
+          <input type="date" id="entryDate">
+        </div>
+
+        <div class="divider"></div>
+
+        <!-- ── RECEIVE MODE FIELDS ── -->
+        <!-- Chemical selector (receive only - picking existing chemical) -->
+        <div class="field receive-only" id="fieldReceiveChemical">
+          <label>Chemical</label>
+          <select id="receiveChemical"><option value="">— Select chemical —</option></select>
+        </div>
+        <div class="field receive-only" id="fieldReceiveQty">
+          <label>Bottles Received</label>
+          <input type="number" id="receiveQty" min="1" placeholder="e.g. 12">
+        </div>
+        <div class="field receive-only" id="fieldLot">
+          <label>Lot / Batch Number (optional)</label>
+          <input type="text" id="receiveLot" placeholder="e.g. LOT2024-001">
+        </div>
+        <div class="field receive-only" id="fieldExpiry">
+          <label>Expiry Date (optional)</label>
+          <input type="date" id="receiveExpiry">
+        </div>
+
+        <!-- ── ADD MODE FIELDS ── -->
+        <div class="field add-only hidden-field" id="fieldNewName">
+          <label>Chemical Name</label>
+          <input type="text" id="newName" placeholder="e.g. Acetonitrile HPLC Grade">
+        </div>
+        <div class="field-row add-only hidden-field" id="fieldNewMakeCat">
+          <div class="field" style="margin-bottom:0"><label>Manufacturer / Make</label><input type="text" id="newMake" placeholder="e.g. Sigma-Aldrich"></div>
+          <div class="field" style="margin-bottom:0"><label>Catalog Number</label><input type="text" id="newCatalog" placeholder="e.g. 34998-1L"></div>
+        </div>
+        <div class="field add-only hidden-field" id="fieldNewQty">
+          <label>Initial Bottle Count</label>
+          <input type="number" id="newQty" min="0" placeholder="e.g. 10">
+        </div>
+        <div class="field-row add-only hidden-field" id="fieldNewLocCas">
+          <div class="field" style="margin-bottom:0"><label>Storage Location</label><input type="text" id="newLocation" placeholder="e.g. Cabinet A, Shelf 2"></div>
+          <div class="field" style="margin-bottom:0"><label>CAS Number (optional)</label><input type="text" id="newCas" placeholder="e.g. 75-05-8"></div>
+        </div>
+
+        <button class="btn btn-green" id="entryBtn" onclick="submitEntry()">Log Receipt</button>
+      </div>
+
+      <!-- RIGHT PANEL: context info -->
+      <div>
+        <div class="info-box" id="receiveInfo">
+          <div class="info-box-title">📦 Receiving from Vendor</div>
+          <p>Use this when a shipment has arrived from the vendor and you are adding bottles to an <strong>existing chemical</strong> in the inventory.<br><br>
+          Select the chemical, enter the quantity received, your name, date, and optionally the lot number and expiry for traceability.<br><br>
+          Stock updates <strong>immediately for everyone</strong> and low-stock alerts clear automatically.</p>
+        </div>
+        <div class="info-box hidden-field" id="addInfo">
+          <div class="info-box-title">➕ Adding New Chemical</div>
+          <p>Use this when a chemical is <strong>new to the inventory</strong> and doesn't exist in ChemTrack yet.<br><br>
+          Fill in the chemical name, manufacturer, catalog number, initial bottle count, and storage location.<br><br>
+          The catalog number is important — it is used for reordering when stock runs low.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════ ACTIVITY LOG ═══════════════ -->
+  <div class="panel" id="panel-activity">
+    <div class="section-head">
+      <div class="section-title">Activity Log</div>
+      <button class="action-btn" onclick="exportLog()">Export CSV</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Date</th><th>Type</th><th>Chemical</th><th>Bottles</th><th>Person</th><th>Lot / Notes</th></tr></thead>
+        <tbody id="activityTable"><tr><td colspan="6"><div class="empty"><div class="empty-icon">⏳</div>Loading activity log...</div></td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Delete Modal -->
+<div class="modal-overlay" id="deleteModal">
+  <div class="modal">
+    <div class="modal-title">Remove Chemical</div>
+    <div class="modal-sub" id="deleteModalText">Are you sure?</div>
+    <div class="modal-actions">
+      <button class="btn btn-cancel" style="flex:1" onclick="closeModal()">Cancel</button>
+      <button class="btn" style="flex:1;background:var(--red);color:#fff" onclick="confirmDelete()">Remove</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFirestore, collection, doc, onSnapshot, addDoc, updateDoc, deleteDoc, query, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyA0jFxQpL4Im721GafeyBe9n3mHXKKls5Q",
+  authDomain: "lab-inventory-32e47.firebaseapp.com",
+  projectId: "lab-inventory-32e47",
+  storageBucket: "lab-inventory-32e47.firebasestorage.app",
+  messagingSenderId: "671800096574",
+  appId: "1:671800096574:web:8d63dffb96281e872bde6f"
+};
+
+const fbApp = initializeApp(firebaseConfig);
+const db = getFirestore(fbApp);
+
+let chemicals = [];
+let activityLog = [];
+let deleteTargetId = null;
+let filterVal = '';
+let currentMode = 'receive'; // 'receive' or 'add'
+
+// ——— UTILS ———
+function today() { return new Date().toISOString().split('T')[0]; }
+
+let toastTimer;
+function showToast(msg, isError=false) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = isError ? 'error show' : 'show';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.className='', isError ? 4500 : 3000);
+}
+
+function setOnline() {
+  document.getElementById('loadingOverlay').classList.add('hidden');
+  const s = document.getElementById('connStatus');
+  s.className = 'conn-status online';
+  document.getElementById('connText').textContent = 'LIVE';
+}
+
+function setTodayDates() {
+  const t = today();
+  ['takeDate','entryDate'].forEach(id => { const el=document.getElementById(id); if(el&&!el.value) el.value=t; });
+}
+
+// ——— FIREBASE LISTENERS ———
+onSnapshot(collection(db,'chemicals'), snap => {
+  chemicals = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  setOnline();
+  renderInventory(filterVal);
+  populateTakeDropdown();
+  populateReceiveDropdown();
+}, err => showToast('Firebase error: '+err.message, true));
+
+onSnapshot(query(collection(db,'activityLog'), orderBy('timestamp','desc')), snap => {
+  activityLog = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  if(document.getElementById('panel-activity').classList.contains('active')) renderActivityLog();
+});
+
+// ——— TABS ———
+window.switchTab = function(tab) {
+  const names = ['inventory','log-take','log-entry','activity'];
+  document.querySelectorAll('.tab').forEach((t,i) => t.classList.toggle('active', names[i]===tab));
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.getElementById('panel-'+tab).classList.add('active');
+  if(tab==='log-take') { populateTakeDropdown(); setTodayDates(); }
+  if(tab==='log-entry') { populateReceiveDropdown(); setTodayDates(); }
+  if(tab==='activity') renderActivityLog();
+};
+
+// ——— MODE TOGGLE (Receive vs Add) ———
+window.setMode = function(mode) {
+  currentMode = mode;
+  const receiveFields = ['fieldReceiveChemical','fieldReceiveQty','fieldLot','fieldExpiry'];
+  const addFields = ['fieldNewName','fieldNewMakeCat','fieldNewQty','fieldNewLocCas'];
+
+  if(mode === 'receive') {
+    document.getElementById('modeReceiveBtn').className = 'mode-btn active-receive';
+    document.getElementById('modeAddBtn').className = 'mode-btn';
+    receiveFields.forEach(id => document.getElementById(id).classList.remove('hidden-field'));
+    addFields.forEach(id => document.getElementById(id).classList.add('hidden-field'));
+    document.getElementById('entryBtn').className = 'btn btn-green';
+    document.getElementById('entryBtn').textContent = 'Log Receipt';
+    document.getElementById('personLabel').textContent = 'Received By (Your Name)';
+    document.getElementById('entryDateLabel').textContent = 'Date Received';
+    document.getElementById('receiveInfo').classList.remove('hidden-field');
+    document.getElementById('addInfo').classList.add('hidden-field');
+  } else {
+    document.getElementById('modeAddBtn').className = 'mode-btn active-add';
+    document.getElementById('modeReceiveBtn').className = 'mode-btn';
+    receiveFields.forEach(id => document.getElementById(id).classList.add('hidden-field'));
+    addFields.forEach(id => document.getElementById(id).classList.remove('hidden-field'));
+    document.getElementById('entryBtn').className = 'btn btn-primary';
+    document.getElementById('entryBtn').textContent = 'Add to Inventory';
+    document.getElementById('personLabel').textContent = 'Added By (Your Name)';
+    document.getElementById('entryDateLabel').textContent = 'Date Added';
+    document.getElementById('receiveInfo').classList.add('hidden-field');
+    document.getElementById('addInfo').classList.remove('hidden-field');
+  }
+};
+
+// ——— RENDER INVENTORY ———
+function renderInventory(filter='') {
+  const f = filter.toLowerCase();
+  const filtered = chemicals.filter(c =>
+    (c.name||'').toLowerCase().includes(f) ||
+    (c.make||'').toLowerCase().includes(f) ||
+    (c.catalog||'').toLowerCase().includes(f)
+  );
+  const critical = chemicals.filter(c=>c.qty<=2);
+  const low = chemicals.filter(c=>c.qty>2&&c.qty<=5);
+  const ok = chemicals.filter(c=>c.qty>5);
+  document.getElementById('statTotal').textContent = chemicals.length;
+  document.getElementById('statOk').textContent = ok.length;
+  document.getElementById('statLow').textContent = low.length;
+  document.getElementById('statCritical').textContent = critical.length;
+
+  const lowStock = chemicals.filter(c=>c.qty<=2);
+  const badge = document.getElementById('alertBadge');
+  const banner = document.getElementById('alertsBanner');
+  if(lowStock.length>0) {
+    badge.classList.add('visible');
+    document.getElementById('alertCount').textContent = lowStock.length;
+    banner.classList.add('visible');
+    document.getElementById('alertsList').innerHTML = lowStock.map(c=>`
+      <div class="alert-item">⚠️ <strong>${c.name}</strong> — ${c.qty} bottle${c.qty!==1?'s':''} remaining &nbsp;·&nbsp;
+      <span style="color:var(--text3)">Cat# ${c.catalog} · ${c.make}</span></div>`).join('');
+  } else { badge.classList.remove('visible'); banner.classList.remove('visible'); }
+
+  const tbody = document.getElementById('inventoryTable');
+  if(filtered.length===0) {
+    tbody.innerHTML=`<tr><td colspan="6"><div class="empty"><div class="empty-icon">🧪</div>${chemicals.length===0?'No chemicals added yet.':'No results found.'}</div></td></tr>`;
+    return;
+  }
+  tbody.innerHTML = filtered.map(c => {
+    const qc = c.qty>5?'qty-ok':c.qty>2?'qty-low':'qty-critical';
+    return `<tr>
+      <td><strong>${c.name}</strong>${c.cas?`<br><span class="td-dim">CAS ${c.cas}</span>`:''}${c.location?`<br><span class="td-dim">${c.location}</span>`:''}</td>
+      <td class="td-mono">${c.make||'—'}</td>
+      <td class="td-mono" style="color:var(--accent)">${c.catalog||'—'}</td>
+      <td><span class="qty-badge ${qc}">${c.qty} bottle${c.qty!==1?'s':''}</span></td>
+      <td class="td-dim">${c.updated||'—'}</td>
+      <td>
+        <button class="action-btn" onclick="window._quickTake('${c.id}')">Take</button>
+        <button class="action-btn danger" onclick="window._openDelete('${c.id}','${(c.name||'').replace(/'/g,"\\'")}')">Remove</button>
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+window.filterTable = function(v) { filterVal=v; renderInventory(v); };
+
+// ——— DROPDOWNS ———
+function populateTakeDropdown() {
+  const sel = document.getElementById('takeChemical');
+  if(!sel) return;
+  const cur = sel.value;
+  sel.innerHTML = '<option value="">— Select chemical —</option>' +
+    chemicals.map(c=>`<option value="${c.id}">${c.name} (${c.qty} btl)</option>`).join('');
+  if(cur) sel.value=cur;
+}
+
+function populateReceiveDropdown() {
+  const sel = document.getElementById('receiveChemical');
+  if(!sel) return;
+  const cur = sel.value;
+  sel.innerHTML = '<option value="">— Select chemical —</option>' +
+    chemicals.map(c=>`<option value="${c.id}">${c.name} (${c.qty} btl)</option>`).join('');
+  if(cur) sel.value=cur;
+}
+
+// ——— LOG TAKE ———
+window.logTake = async function() {
+  const id=document.getElementById('takeChemical').value;
+  const qty=parseInt(document.getElementById('takeQty').value);
+  const user=document.getElementById('takeUser').value.trim();
+  const date=document.getElementById('takeDate').value;
+  const notes=document.getElementById('takeNotes').value.trim();
+  if(!id) return showToast('Select a chemical.',true);
+  if(isNaN(qty)||qty<1) return showToast('Enter a valid quantity.',true);
+  if(!user) return showToast('Enter your name.',true);
+  if(!date) return showToast('Select a date.',true);
+  const c=chemicals.find(x=>x.id===id);
+  if(!c) return showToast('Chemical not found.',true);
+  if(qty>c.qty) return showToast(`Only ${c.qty} bottle${c.qty!==1?'s':''} in stock.`,true);
+  const btn=document.getElementById('takeBtn'); btn.disabled=true; btn.textContent='SAVING...';
+  try {
+    await updateDoc(doc(db,'chemicals',id),{qty:c.qty-qty,updated:date});
+    await addDoc(collection(db,'activityLog'),{date,type:'take',chemical:c.name,qty,person:user,note:notes,timestamp:serverTimestamp()});
+    document.getElementById('takeChemical').value='';
+    document.getElementById('takeQty').value='';
+    document.getElementById('takeNotes').value='';
+    showToast(`✓ Logged: ${qty} bottle${qty!==1?'s':''} of ${c.name}`);
+    const nq=c.qty-qty;
+    if(nq<=2) setTimeout(()=>showToast(`⚠️ ALERT: ${c.name} critically low (${nq} left). Admin: reorder now!`,true),1200);
+    else if(nq<=5) setTimeout(()=>showToast(`⚠️ ${c.name} is running low (${nq} bottles left).`,true),1200);
+  } catch(e){showToast('Error: '+e.message,true);}
+  btn.disabled=false; btn.textContent='LOG WITHDRAWAL';
+};
+
+// ——— COMBINED SUBMIT (Receive OR Add) ———
+window.submitEntry = async function() {
+  const person=document.getElementById('entryPerson').value.trim();
+  const date=document.getElementById('entryDate').value;
+  if(!person) return showToast('Enter your name.',true);
+  if(!date) return showToast('Select a date.',true);
+
+  const btn=document.getElementById('entryBtn'); btn.disabled=true; btn.textContent='SAVING...';
+
+  try {
+    if(currentMode === 'receive') {
+      // ── RECEIVE existing chemical ──
+      const id=document.getElementById('receiveChemical').value;
+      const qty=parseInt(document.getElementById('receiveQty').value);
+      const lot=document.getElementById('receiveLot').value.trim();
+      const expiry=document.getElementById('receiveExpiry').value;
+      if(!id) { showToast('Select a chemical.',true); btn.disabled=false; btn.textContent='Log Receipt'; return; }
+      if(isNaN(qty)||qty<1) { showToast('Enter a valid quantity.',true); btn.disabled=false; btn.textContent='Log Receipt'; return; }
+      const c=chemicals.find(x=>x.id===id);
+      if(!c) { showToast('Chemical not found.',true); btn.disabled=false; btn.textContent='Log Receipt'; return; }
+      await updateDoc(doc(db,'chemicals',id),{qty:c.qty+qty,updated:date});
+      const note=[`Received by: ${person}`, lot&&`Lot: ${lot}`, expiry&&`Exp: ${expiry}`].filter(Boolean).join(' · ');
+      await addDoc(collection(db,'activityLog'),{date,type:'receive',chemical:c.name,qty,person,note,timestamp:serverTimestamp()});
+      document.getElementById('receiveChemical').value='';
+      document.getElementById('receiveQty').value='';
+      document.getElementById('receiveLot').value='';
+      document.getElementById('receiveExpiry').value='';
+      showToast(`✓ Received ${qty} bottle${qty!==1?'s':''} of ${c.name}. New total: ${c.qty+qty}`);
+
+    } else {
+      // ── ADD new chemical ──
+      const name=document.getElementById('newName').value.trim();
+      const make=document.getElementById('newMake').value.trim();
+      const catalog=document.getElementById('newCatalog').value.trim();
+      const qty=parseInt(document.getElementById('newQty').value);
+      const location=document.getElementById('newLocation').value.trim();
+      const cas=document.getElementById('newCas').value.trim();
+      if(!name) { showToast('Chemical name is required.',true); btn.disabled=false; btn.textContent='Add to Inventory'; return; }
+      if(!make) { showToast('Manufacturer is required.',true); btn.disabled=false; btn.textContent='Add to Inventory'; return; }
+      if(!catalog) { showToast('Catalog number is required.',true); btn.disabled=false; btn.textContent='Add to Inventory'; return; }
+      if(isNaN(qty)||qty<0) { showToast('Enter a valid bottle count.',true); btn.disabled=false; btn.textContent='Add to Inventory'; return; }
+      await addDoc(collection(db,'chemicals'),{name,make,catalog,qty,location,cas,updated:date,timestamp:serverTimestamp()});
+      await addDoc(collection(db,'activityLog'),{date,type:'add',chemical:name,qty,person,note:`Cat# ${catalog} · Added by: ${person}`,timestamp:serverTimestamp()});
+      ['newName','newMake','newCatalog','newQty','newLocation','newCas'].forEach(id=>document.getElementById(id).value='');
+      showToast(`✓ ${name} added to inventory by ${person}`);
+    }
+
+    document.getElementById('entryPerson').value='';
+  } catch(e){showToast('Error: '+e.message,true);}
+
+  btn.disabled=false;
+  btn.textContent = currentMode==='receive' ? 'Log Receipt' : 'Add to Inventory';
+};
+
+// ——— QUICK TAKE ———
+window._quickTake = function(id) {
+  window.switchTab('log-take');
+  setTimeout(()=>{ document.getElementById('takeChemical').value=id; },100);
+};
+
+// ——— DELETE ———
+window._openDelete = function(id,name) {
+  deleteTargetId=id;
+  document.getElementById('deleteModalText').textContent=`Remove "${name}" from inventory? Activity log records will be kept.`;
+  document.getElementById('deleteModal').classList.add('open');
+};
+window.closeModal = function() { document.getElementById('deleteModal').classList.remove('open'); deleteTargetId=null; };
+window.confirmDelete = async function() {
+  if(!deleteTargetId) return;
+  try { await deleteDoc(doc(db,'chemicals',deleteTargetId)); showToast('Chemical removed.'); } catch(e){showToast('Error: '+e.message,true);}
+  closeModal();
+};
+
+// ——— ACTIVITY LOG ———
+function renderActivityLog() {
+  const tbody=document.getElementById('activityTable');
+  if(activityLog.length===0){ tbody.innerHTML=`<tr><td colspan="6"><div class="empty"><div class="empty-icon">📋</div>No activity recorded yet.</div></td></tr>`; return; }
+  tbody.innerHTML=activityLog.map(e=>`<tr>
+    <td class="td-mono td-dim">${e.date}</td>
+    <td><span class="log-type ${e.type}">${e.type==='take'?'TAKE':e.type==='receive'?'RECEIVE':'ADD'}</span></td>
+    <td><strong>${e.chemical}</strong></td>
+    <td class="td-mono">${e.qty}</td>
+    <td class="td-dim">${e.person}</td>
+    <td class="td-dim">${e.note||'—'}</td>
+  </tr>`).join('');
+}
+
+// ——— EXPORT ———
+window.exportLog = function() {
+  const rows=[['Date','Type','Chemical','Bottles','Person','Notes']];
+  activityLog.forEach(e=>rows.push([e.date,e.type,e.chemical,e.qty,e.person,e.note||'']));
+  const csv=rows.map(r=>r.map(v=>`"${v}"`).join(',')).join('\n');
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+  a.download=`chemtrack-log-${today()}.csv`; a.click();
+};
+
+setTodayDates();
+</script>
+</body>
+</html>
